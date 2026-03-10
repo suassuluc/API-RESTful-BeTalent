@@ -1,0 +1,65 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: api_rest
+      MYSQL_USER: api_rest
+      MYSQL_PASSWORD: secret
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  gateways-mock:
+    image: matheusprotzen/gateways-mock:latest
+    ports:
+      - "3001:3001"
+      - "3002:3002"
+    # Nível 2 (com autenticação): não defina REMOVE_AUTH
+    # Nível 1 (sem autenticação): descomente a linha abaixo
+    # environment:
+    #   REMOVE_AUTH: "true"
+
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_KEY: ${APP_KEY:-}
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: api_rest
+      DB_USERNAME: api_rest
+      DB_PASSWORD: secret
+      GATEWAY_1_URL: http://gateways-mock:3001
+      GATEWAY_1_EMAIL: dev@betalent.tech
+      GATEWAY_1_TOKEN: FEC9BB078BF338F464F96B48089EB498
+      GATEWAY_2_URL: http://gateways-mock:3002
+      GATEWAY_2_AUTH_TOKEN: tk_f2198cc671b5289fa856
+      GATEWAY_2_AUTH_SECRET: 3d15e8ed6131446ea7e3456728b1211f
+    depends_on:
+      mysql:
+        condition: service_healthy
+      gateways-mock:
+        condition: service_started
+    command: >
+      sh -c "
+        sh /app/docker/wait-for-mysql.sh &&
+        (test -n \"$$APP_KEY\" || php artisan key:generate --force) &&
+        php artisan migrate --force &&
+        php artisan db:seed --force &&
+        php artisan serve --host=0.0.0.0 --port=8000
+      "
+
+volumes:
+  mysql_data:
